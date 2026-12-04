@@ -277,7 +277,7 @@ function renderMenu() {
       <button class="alt" id="startBtn">Aynı ekranda oyna</button>
     </div>
     <div class="rules">
-      <b>Kurallar:</b> Her yarışmacının <b>$${START_MONEY}</b> parası var, <b>${SQUAD_SIZE}</b> futbolcu alıyor. Oyun başında iki yarışmacı da zar atar, büyük atan ilk mezatı açar; sonra açma sırası her futbolcuda değişir. Sıra kimdeyse mezatı o açar ve istediği rakamdan başlayabilir; teklifler sırayla artar, istemeyen <b>bırakır</b> ve futbolcu son teklifi verende kalır. Her yarışmacının <b>${BIRAK_HAKKI}</b> bırak hakkı var; bitince teklif vermek zorunda. Sana gelen futbolcuyu istemezsen <b>pas</b> geçip mezattan eleyebilirsin (<b>${PAS_HAKKI}</b> hak). Parası biten yarışmacının boş yerlerine bedelsiz futbolcu verilir ama %${Math.round(PARASIZ_IHTIMAL.kotu * 100)} ihtimalle zayıf oyuncu gelir: paranı iyi kullan.
+      <b>Kurallar:</b> Her yarışmacının <b>$${START_MONEY}</b> parası var, <b>${SQUAD_SIZE}</b> futbolcu alıyor. Oyun başında iki yarışmacı da zar atar, büyük atan ilk mezatı açar; sonra açma sırası her futbolcuda değişir. Sıra kimdeyse mezatı o açar ve istediği rakamdan başlayabilir; teklifler sırayla artar, istemeyen <b>bırakır</b> ve futbolcu son teklifi verende kalır. Her yarışmacının <b>${BIRAK_HAKKI}</b> bırak hakkı var; bitince teklif vermek zorunda. Sana gelen futbolcuyu istemezsen <b>pas</b> geçip mezattan eleyebilirsin (<b>${PAS_HAKKI}</b> hak). Rakibinin kadrosu dolarsa kalan futbolcuları tek başına, her birine en az $1 vererek alırsın. Parası biten yarışmacının boş yerlerine bedelsiz futbolcu verilir ama %${Math.round(PARASIZ_IHTIMAL.kotu * 100)} ihtimalle zayıf oyuncu gelir: paranı iyi kullan.
       Futbolcuların güç puanı yok: kim olduğunu, hangi takımda oynadığını bilmen gerekiyor.
       Havuzda her takımın o dönem en çok oynayan 11'i var; mezata çıkan futbolcu %${Math.round(SEVIYE_IHTIMAL.iyi * 100)} ihtimalle iyi, %${Math.round(SEVIYE_IHTIMAL.orta * 100)} orta halli, %${Math.round(SEVIYE_IHTIMAL.kotu * 100)} zayıf oyunculardan gelir.
       Mezat bitince <b>hakem</b>, futbolcuların o dönemdeki <b>itibarına</b>, <b>kariyerine</b> ve <b>formuna</b> bakarak kazananı açıklar.<br>
@@ -473,9 +473,10 @@ function next() {
     const a = canBid(0), b = canBid(1);
     const broke = [0, 1].find((i) => room[i] && !canBid(i));
     if (broke != null) { award(drawPlayer(PARASIZ_IHTIMAL), broke, 0, 'parası bitti, bedelsiz'); continue; } // parası biten: çoğunlukla zayıf futbolcu
-    if (a !== b) { award(drawPlayer(), a ? 0 : 1, 0, 'rakibin kadrosu dolu, bedelsiz'); continue; }
     const p = drawPlayer();
-    G.cur = { p, bid:0, leader:null, turn:(G.held + G.first) % 2, opening:true };
+    // Rakibin kadrosu doluysa tek başına devam eder: futbolcuyu en az $1'a alır ya da pas geçer (bedava değil)
+    const solo = a !== b;
+    G.cur = { p, bid:0, leader:null, turn:solo ? (a ? 0 : 1) : (G.held + G.first) % 2, opening:true, solo };
     G.fresh = true;
     break;
   }
@@ -553,7 +554,7 @@ function render() {
         ? `<button id="skipPlayerBtn" ${G.passes[i] > 0 ? '' : 'disabled title="Pas hakkın bitti"'}>Pas (${G.passes[i]})</button>`
         : `<button class="red" id="passBtn" ${G.birak[i] > 0 ? '' : 'disabled title="Bırak hakkın bitti"'}>Bırak (${G.birak[i]})</button>`}
     </div>
-    ${c.opening && G.passes[i] <= 0 ? '<div class="hint">Pas hakkın bitti: mezatı açmak zorundasın.</div>' : ''}${!c.opening && G.birak[i] <= 0 ? '<div class="hint">Bırak hakkın bitti: teklif vermek zorundasın.</div>' : ''}
+    ${c.solo ? `<div class="hint">Rakibinin kadrosu doldu: bu futbolcuyu verdiğin fiyata alırsın (en az $1)${G.passes[i] > 0 ? ' ya da pas geçersin' : ''}.</div>` : ''}${c.opening && G.passes[i] <= 0 ? '<div class="hint">Pas hakkın bitti: mezatı açmak zorundasın.</div>' : ''}${!c.opening && G.birak[i] <= 0 ? '<div class="hint">Bırak hakkın bitti: teklif vermek zorundasın.</div>' : ''}
     <div class="err">${esc(errMsg)}</div>`
     : `<div class="waitturn"><span class="wait"><span class="dot"></span>${esc(names[i])} düşünüyor…</span></div>`;
   $('center').innerHTML = `<div class="card">
