@@ -1,0 +1,16 @@
+{
+  "name": "futbol-mezat",
+  "version": "1.0.0",
+  "description": "İki kişilik futbolcu açık arttırma oyunu",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "web": "node web-hazirla.js"
+  },
+  "devDependencies": {
+    "electron": "latest"
+  },
+  "dependencies": {
+    "peerjs": "1.5.5"
+  }
+}
