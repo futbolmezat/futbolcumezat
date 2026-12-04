@@ -187,6 +187,16 @@
   .passleft { font-size: 13px; font-weight: 600; opacity: .7; letter-spacing: 0; }
   button:disabled#skipPlayerBtn { opacity: .4; cursor: not-allowed; }
   #skipPlayerBtn { background: #3a4a5c; color: #fff; }
+  .dice-wrap { display:flex; justify-content:center; gap:22px; margin:18px 0 10px; flex-wrap:wrap; }
+  .die-box { text-align:center; min-width:130px; }
+  .die-box .dname { font-weight:800; margin-bottom:8px; }
+  .die { width:84px; height:84px; margin:0 auto 10px; border-radius:18px; background:#f7f3e8; color:#1b1302; display:flex; align-items:center; justify-content:center; font-size:44px; font-weight:900; box-shadow:0 8px 18px rgba(0,0,0,.35); }
+  .die.empty { background:rgba(255,255,255,.08); color:rgba(255,255,255,.35); border:2px dashed rgba(255,255,255,.25); box-shadow:none; }
+  .die.win { outline:4px solid #f5c542; }
+  .die.roll { animation: dieroll .55s ease-out; }
+  @keyframes dieroll { 0% { transform: rotate(-200deg) scale(.4); } 70% { transform: rotate(15deg) scale(1.1); } 100% { transform: rotate(0) scale(1); } }
+  .dice-title { text-align:center; font-size:22px; font-weight:800; margin:4px 0; }
+  .dice-sub { text-align:center; opacity:.8; }
 </style>
 </head>
 <body>
@@ -265,7 +275,7 @@ function renderMenu() {
       <button class="alt" id="startBtn">Aynı ekranda oyna</button>
     </div>
     <div class="rules">
-      <b>Kurallar:</b> Her yarışmacının <b>$${START_MONEY}</b> parası var, <b>${SQUAD_SIZE}</b> futbolcu alıyor. Sıra kimdeyse mezatı o açar ve istediği rakamdan başlayabilir; teklifler sırayla artar, istemeyen <b>bırakır</b> ve futbolcu son teklifi verende kalır. Mezatı açarken de bırakabilirsin: o zaman açma sırası rakibe geçer, o da bırakırsa futbolcu kimseye gitmez. Bunun dışında her yarışmacının oyun boyunca <b>${PAS_HAKKI}</b> <b>pas</b> hakkı var: sıra sendeyken ve henüz teklif yokken pas geçersen futbolcu mezattan kalkar, yenisi gelir.
+      <b>Kurallar:</b> Her yarışmacının <b>$${START_MONEY}</b> parası var, <b>${SQUAD_SIZE}</b> futbolcu alıyor. Oyun başında iki yarışmacı da zar atar, büyük atan ilk mezatı açar; sonra açma sırası her futbolcuda değişir. Sıra kimdeyse mezatı o açar ve istediği rakamdan başlayabilir; teklifler sırayla artar, istemeyen <b>bırakır</b> ve futbolcu son teklifi verende kalır. Mezatı açarken de bırakabilirsin: o zaman açma sırası rakibe geçer, o da bırakırsa futbolcu kimseye gitmez. Bunun dışında her yarışmacının oyun boyunca <b>${PAS_HAKKI}</b> <b>pas</b> hakkı var: sıra sendeyken ve henüz teklif yokken pas geçersen futbolcu mezattan kalkar, yenisi gelir.
       Futbolcuların güç puanı yok: kim olduğunu, hangi takımda oynadığını bilmen gerekiyor.
       Havuzda her takımın o dönem en çok oynayan 11'i var; mezata çıkan futbolcu %${Math.round(SEVIYE_IHTIMAL.iyi * 100)} ihtimalle iyi, %${Math.round(SEVIYE_IHTIMAL.orta * 100)} orta halli, %${Math.round(SEVIYE_IHTIMAL.kotu * 100)} zayıf oyunculardan gelir.
       Mezat bitince <b>hakem</b>, futbolcuların o dönemdeki <b>itibarına</b>, <b>kariyerine</b> ve <b>formuna</b> bakarak kazananı açıklar.<br>
@@ -309,6 +319,8 @@ function onHostData(m) {
   if (m.t === 'hello') {
     names[1] = cleanName(m.name, 1); netMsg('');
     if (!G) newGame(); else syncState();
+  } else if (m.t === 'act' && G && G.phase === 'dice' && m.a === 'roll') {
+    rollDie(1);
   } else if (m.t === 'act' && G && G.cur && G.cur.turn === 1) {
     if (m.a === 'bid') placeBid(m.v); else if (m.a === 'pass') pass(); else if (m.a === 'skip') skipPlayer();
   }
@@ -336,7 +348,7 @@ function renderJoin(code, status) {
   show('lobby');
   $('lobby').innerHTML = `<div class="lobby"><div class="card">
     <h2>Mezata davet edildin</h2>
-    <p>Adını yaz ve odaya katıl. Odayı kuran kişi mezatı açacak; sen 2. yarışmacı olacaksın.</p>
+    <p>Adını yaz ve odaya katıl. Sen 2. yarışmacı olacaksın; oyun başında ikiniz de zar atacaksınız, büyük atan mezatı ilk açar.</p>
     <input class="name-in" id="joinName" maxlength="18" placeholder="Adın" value="${esc(names[1] === 'Yarışmacı 2' ? '' : names[1])}">
     <div class="row"><button class="gold" id="joinBtn" ${status ? 'disabled' : ''}>Odaya katıl</button></div>
     ${status ? `<div class="wait"><span class="dot"></span>${esc(status)}</div>` : ''}
@@ -371,25 +383,67 @@ function onGuestData(m) {
   if (!cat) { netMsg('Oyuncu listeleriniz farklı: iki taraf da sitenin aynı sürümünü açmalı.'); return; }
   names = [cleanName(s.names[0], 0), cleanName(s.names[1], 1)];
   banner = String(s.banner || '');
-  G = { cat, money:s.money, passes:s.passes || [PAS_HAKKI, PAS_HAKKI], squad:s.squad, held:s.held, cur:s.cur, log:s.log, over:s.over, fresh:s.fresh, gameId:s.gameId, pool:{ length:s.poolLen } };
+  G = { cat, phase:s.phase || 'play', dice:s.dice || [null, null], first:s.first || 0, money:s.money, passes:s.passes || [PAS_HAKKI, PAS_HAKKI], squad:s.squad, held:s.held, cur:s.cur, log:s.log, over:s.over, fresh:s.fresh, gameId:s.gameId, pool:{ length:s.poolLen } };
   $('catChip').textContent = cat.ad; $('catChip').classList.remove('hidden');
   if (G.over) { if (refShownFor !== G.gameId) { refShownFor = G.gameId; renderReferee(); } }
   else { refShownFor = null; show('game'); render(); }
 }
 function syncState() { // oda sahibi, oyunun durumunu rakibe gönderir
   if (MODE !== 'host' || !G) return;
-  send({ t:'state', s:{ catId:G.cat.id, names, money:G.money, passes:G.passes, squad:G.squad, held:G.held, cur:G.cur, log:G.log.slice(0, 8), over:G.over, fresh:G.fresh, gameId:G.gameId, poolLen:G.pool.length, banner } });
+  send({ t:'state', s:{ catId:G.cat.id, names, phase:G.phase, dice:G.dice, first:G.first, money:G.money, passes:G.passes, squad:G.squad, held:G.held, cur:G.cur, log:G.log.slice(0, 8), over:G.over, fresh:G.fresh, gameId:G.gameId, poolLen:G.pool.length, banner } });
 }
 
 // ---------- Mezat ----------
 function newGame() {
   if (MODE === 'guest') return;
   const c = CATS[selCat];
-  G = { cat:c, money:[START_MONEY, START_MONEY], passes:[PAS_HAKKI, PAS_HAKKI], squad:[[], []], pool:shuffle(poolFor(c)), held:0, cur:null, log:[], over:false, fresh:true, gameId:Date.now() };
+  G = { cat:c, phase:'dice', dice:[null, null], first:0, money:[START_MONEY, START_MONEY], passes:[PAS_HAKKI, PAS_HAKKI], squad:[[], []], pool:shuffle(poolFor(c)), held:0, cur:null, log:[], over:false, fresh:true, gameId:Date.now() };
   errMsg = ''; banner = '';
   $('catChip').textContent = c.ad; $('catChip').classList.remove('hidden');
   show('game');
-  next();
+  render(); // önce zar: büyük atan mezatı ilk açar
+}
+// ---------- Zar: kim önce başlayacak ----------
+let diceTimer = null;
+function rollDie(i) {
+  if (!G || G.phase !== 'dice' || G.dice[i] != null) return;
+  if (MODE === 'guest') { send({ t:'act', a:'roll' }); return; }
+  G.dice[i] = 1 + Math.floor(Math.random() * 6);
+  G.rolled = i; // animasyon için
+  const [a, b] = G.dice;
+  if (a != null && b != null) {
+    clearTimeout(diceTimer);
+    if (a === b) { // berabere: tekrar atılır
+      banner = `Berabere (${a} - ${b})! Zarlar tekrar atılacak.`;
+      diceTimer = setTimeout(() => { if (G && G.phase === 'dice') { G.dice = [null, null]; G.rolled = null; render(); } }, 1800);
+    } else {
+      G.first = a > b ? 0 : 1;
+      banner = `Zarı ${names[G.first]} kazandı (${Math.max(a, b)} - ${Math.min(a, b)})! Mezatı ilk o açıyor.`;
+      const gid = G.gameId;
+      diceTimer = setTimeout(() => { if (G && G.gameId === gid && G.phase === 'dice') { G.phase = 'play'; G.log.unshift(banner); next(); } }, 2200);
+    }
+  }
+  render();
+}
+function renderDice() {
+  const both = G.dice[0] != null && G.dice[1] != null;
+  const winner = both && G.dice[0] !== G.dice[1] ? (G.dice[0] > G.dice[1] ? 0 : 1) : null;
+  const box = (i) => {
+    const v = G.dice[i], mine = MODE === 'local' || i === ME;
+    const btn = v != null ? '' : mine
+      ? `<button class="rollBtn" data-i="${i}">🎲 Zar at</button>`
+      : `<span class="wait"><span class="dot"></span>Zar atması bekleniyor…</span>`;
+    return `<div class="die-box"><div class="dname">${esc(names[i])}${youTag(i)}</div>
+      <div class="die ${v == null ? 'empty' : ''} ${winner === i ? 'win' : ''} ${G.rolled === i ? 'roll' : ''}">${v == null ? '?' : v}</div>${btn}</div>`;
+  };
+  $('center').innerHTML = `<div class="card">
+    ${banner ? `<div class="banner">${esc(banner)}</div>` : ''}
+    <div class="dice-title">Kim önce başlıyor?</div>
+    <div class="dice-sub">İkiniz de zar atın. Büyük atan mezatı ilk açar, berabere kalırsa tekrar atılır.</div>
+    <div class="dice-wrap">${box(0)}${box(1)}</div>
+  </div>`;
+  G.rolled = null;
+  document.querySelectorAll('.rollBtn').forEach((b) => { b.onclick = () => rollDie(Number(b.dataset.i)); });
 }
 function canBid(i) { return G.squad[i].length < SQUAD_SIZE && G.money[i] >= 1; }
 // Mezata çıkacak futbolcuyu seç: önce seviye (iyi / orta / kötü) çekilir, sonra o seviyeden rastgele biri.
@@ -416,7 +470,7 @@ function next() {
     const p = drawPlayer();
     const a = canBid(0), b = canBid(1);
     if (a !== b) { award(p, a ? 0 : 1, 0, true); continue; } // biri artık teklif veremiyor: diğeri kadrosu dolana kadar bedelsiz alır
-    G.cur = { p, bid:0, leader:null, turn:G.held % 2, opening:true };
+    G.cur = { p, bid:0, leader:null, turn:(G.held + G.first) % 2, opening:true };
     G.fresh = true;
     break;
   }
@@ -477,6 +531,7 @@ function render() {
   if (MODE === 'host') syncState();
   show('game');
   panel(0); panel(1);
+  if (G.phase === 'dice') return renderDice();
   const c = G.cur, i = c.turn, mine = canAct();
   const who = c.leader === null ? 'Henüz teklif yok' : `En yüksek teklif: ${esc(names[c.leader])}`;
   const min = c.opening ? 1 : c.bid + 1;
