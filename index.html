@@ -185,7 +185,8 @@
   .you { font-size:11px; color:var(--muted); font-weight:700; margin-left:6px; }
   .legal { position:relative; z-index:1; max-width:760px; margin:10px auto 0; padding:14px 16px 22px; text-align:center; color:#7fa08f; font-size:12px; line-height:1.5; }
   .passleft { font-size: 13px; font-weight: 600; opacity: .7; letter-spacing: 0; }
-  button:disabled#passBtn { opacity: .4; cursor: not-allowed; }
+  button:disabled#skipPlayerBtn { opacity: .4; cursor: not-allowed; }
+  #skipPlayerBtn { background: #3a4a5c; color: #fff; }
 </style>
 </head>
 <body>
@@ -217,7 +218,7 @@
 // ===== Ayarlar (buradan değiştirebilirsiniz) =====
 const START_MONEY = 20;   // her yarışmacının parası ($)
 const SQUAD_SIZE = 5;     // her yarışmacının alacağı futbolcu sayısı
-const PAS_HAKKI = 2;      // her yarışmacının bir oyunda kaç kez pas geçebileceği
+const PAS_HAKKI = 2;      // her yarışmacının bir oyunda kaç kez futbolcuyu pas geçebileceği
 const EN_AZ_SEZON = 1;    // sadece o dönemde en az bu kadar sezon Süper Lig'de oynamış takımların futbolcuları gelsin (1 = hepsi)
 // Hakemin puanlamada kullandığı ağırlıklar (toplamı 1 olmalı)
 const AGIRLIK = { itibar: 0.35, kariyer: 0.30, form: 0.35 };
@@ -264,7 +265,7 @@ function renderMenu() {
       <button class="alt" id="startBtn">Aynı ekranda oyna</button>
     </div>
     <div class="rules">
-      <b>Kurallar:</b> Her yarışmacının <b>$${START_MONEY}</b> parası var, <b>${SQUAD_SIZE}</b> futbolcu alıyor. Sıra kimdeyse mezatı o açar ve istediği rakamdan başlayabilir; teklifler sırayla artar, istemeyen <b>pas</b> geçer ve futbolcu son teklifi verende kalır. Her yarışmacının oyun boyunca yalnızca <b>${PAS_HAKKI}</b> pas hakkı var; hakkı bitince ya artırmak zorunda, ya da parası yetmiyorsa futbolcu rakipte kalır.
+      <b>Kurallar:</b> Her yarışmacının <b>$${START_MONEY}</b> parası var, <b>${SQUAD_SIZE}</b> futbolcu alıyor. Sıra kimdeyse mezatı o açar ve istediği rakamdan başlayabilir; teklifler sırayla artar, istemeyen <b>bırakır</b> ve futbolcu son teklifi verende kalır. Mezatı açarken de bırakabilirsin: o zaman açma sırası rakibe geçer, o da bırakırsa futbolcu kimseye gitmez. Bunun dışında her yarışmacının oyun boyunca <b>${PAS_HAKKI}</b> <b>pas</b> hakkı var: sıra sendeyken ve henüz teklif yokken pas geçersen futbolcu mezattan kalkar, yenisi gelir.
       Futbolcuların güç puanı yok: kim olduğunu, hangi takımda oynadığını bilmen gerekiyor.
       Havuzda her takımın o dönem en çok oynayan 11'i var; mezata çıkan futbolcu %${Math.round(SEVIYE_IHTIMAL.iyi * 100)} ihtimalle iyi, %${Math.round(SEVIYE_IHTIMAL.orta * 100)} orta halli, %${Math.round(SEVIYE_IHTIMAL.kotu * 100)} zayıf oyunculardan gelir.
       Mezat bitince <b>hakem</b>, futbolcuların o dönemdeki <b>itibarına</b>, <b>kariyerine</b> ve <b>formuna</b> bakarak kazananı açıklar.<br>
@@ -309,7 +310,7 @@ function onHostData(m) {
     names[1] = cleanName(m.name, 1); netMsg('');
     if (!G) newGame(); else syncState();
   } else if (m.t === 'act' && G && G.cur && G.cur.turn === 1) {
-    if (m.a === 'bid') placeBid(m.v); else if (m.a === 'pass') pass();
+    if (m.a === 'bid') placeBid(m.v); else if (m.a === 'pass') pass(); else if (m.a === 'skip') skipPlayer();
   }
 }
 function renderLobbyHost(status) {
@@ -442,12 +443,20 @@ function placeBid(raw) {
   if (!canBid(o) || G.money[o] <= r.amount) finishAuction(); // rakip artıramaz
   else { c.turn = o; G.fresh = false; render(); }
 }
-function pass() {
-  const c = G && G.cur; if (!c || c.opening || G.passes[c.turn] <= 0) return;
+function pass() { // Bırak: sınırsız
+  const c = G && G.cur; if (!c) return;
   if (MODE === 'guest') { send({ t:'act', a:'pass' }); return; }
-  G.passes[c.turn]--;
-  finishAuction();
+  if (!c.opening) return finishAuction(); // futbolcu son teklifi verende kalır
+  if (c.declined) return dropPlayer(`${c.p.ad} iki taraf da istemedi, mezattan kalktı`); // açarken iki taraf da bıraktı
+  c.declined = true; c.turn = 1 - c.turn; errMsg = ''; G.fresh = false; render(); // açma sırası rakibe geçer
 }
+function skipPlayer() { // Pas: oyun başına PAS_HAKKI kez, henüz teklif yokken futbolcuyu mezattan kaldırır
+  const c = G && G.cur; if (!c || !c.opening || G.passes[c.turn] <= 0) return;
+  if (MODE === 'guest') { send({ t:'act', a:'skip' }); return; }
+  G.passes[c.turn]--;
+  dropPlayer(`${names[c.turn]} pas geçti: ${c.p.ad} mezattan kalktı`);
+}
+function dropPlayer(text) { G.log.unshift(text); banner = text; G.held++; G.cur = null; errMsg = ''; next(); }
 function finishAuction() { const c = G.cur; award(c.p, c.leader, c.bid, false); G.held++; G.cur = null; errMsg = ''; next(); }
 
 function panel(i) {
@@ -481,9 +490,10 @@ function render() {
     <div class="row">
       <input id="amount" type="number" min="${min}" max="${G.money[i]}" step="1" placeholder="$${min}+" aria-label="Kendi teklifin">
       <button id="bidBtn">Teklif ver</button>
-      ${c.opening ? '' : `<button class="red" id="passBtn" ${G.passes[i] > 0 ? '' : 'disabled title="Pas hakkın bitti"'}>Pas (${G.passes[i]})</button>`}
+      ${c.opening ? `<button id="skipPlayerBtn" ${G.passes[i] > 0 ? '' : 'disabled title="Pas hakkın bitti"'}>Pas (${G.passes[i]})</button>` : ''}
+      <button class="red" id="passBtn">Bırak</button>
     </div>
-    ${!c.opening && G.passes[i] <= 0 ? '<div class="hint">Pas hakkın bitti: artırmak zorundasın.</div>' : ''}
+    ${c.opening && c.declined ? `<div class="hint">${esc(names[1 - i])} bu futbolcuyu bıraktı. Sen de bırakırsan futbolcu kimseye gitmez.</div>` : ''}
     <div class="err">${esc(errMsg)}</div>`
     : `<div class="waitturn"><span class="wait"><span class="dot"></span>${esc(names[i])} düşünüyor…</span></div>`;
   $('center').innerHTML = `<div class="card">
@@ -508,6 +518,7 @@ function render() {
   input.onkeydown = (e) => { if (e.key === 'Enter') placeBid(input.value); };
   $('bidBtn').onclick = () => placeBid(input.value);
   if ($('passBtn')) $('passBtn').onclick = pass;
+  if ($('skipPlayerBtn')) $('skipPlayerBtn').onclick = skipPlayer;
   document.querySelectorAll('.amounts .amt').forEach((b) => { b.onclick = () => placeBid(b.dataset.v); });
 }
 
