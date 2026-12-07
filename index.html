@@ -194,6 +194,9 @@
   @keyframes dieroll { 0% { transform: rotate(-200deg) scale(.4); } 70% { transform: rotate(15deg) scale(1.1); } 100% { transform: rotate(0) scale(1); } }
   .dice-title { text-align:center; font-size:22px; font-weight:800; margin:4px 0; }
   .dice-sub { text-align:center; opacity:.8; }
+  .passleft { font-size: 13px; font-weight: 600; opacity: .7; letter-spacing: 0; }
+  #skipPlayerBtn { background: #3a4a5c; color: #fff; }
+  #skipPlayerBtn:disabled { opacity: .4; cursor: not-allowed; }
 </style>
 </head>
 <body>
@@ -229,6 +232,7 @@ const EN_AZ_SEZON = 1;    // sadece o dönemde en az bu kadar sezon Süper Lig'd
 // Hakemin puanlamada kullandığı ağırlıklar (toplamı 1 olmalı)
 const AGIRLIK = { itibar: 0.35, kariyer: 0.30, form: 0.35 };
 // Mezata çıkan futbolcunun hangi seviyeden geleceği (itibar, gol ve maç sayısına göre ayrıldı)
+const PAS_HAKKI = 1;      // oyun başına: sana gelen futbolcuyu istemezsen pas geçip mezattan kaldırma hakkı
 const SEVIYE_IHTIMAL = { iyi: 0.50, orta: 0.25, kotu: 0.25 };
 const PARASIZ_IHTIMAL = { iyi: 0.10, orta: 0.20, kotu: 0.70 }; // parası biten yarışmacıya kalan yerler için bedelsiz verilen futbolcular
 // ================================================
@@ -272,7 +276,7 @@ function renderMenu() {
       <button class="alt" id="startBtn">Aynı ekranda oyna</button>
     </div>
     <div class="rules">
-      <b>Kurallar:</b> Her yarışmacının <b>$${START_MONEY}</b> parası var, <b>${SQUAD_SIZE}</b> futbolcu alıyor. Oyun başında iki yarışmacı da zar atar, büyük atan ilk mezatı açar; sonra açma sırası her futbolcuda değişir. Sıra kimdeyse mezatı o açar ve istediği rakamdan başlayabilir; teklifler sırayla artar, istemeyen <b>bırakır</b> ve futbolcu son teklifi verende kalır. Rakibinin kadrosu dolarsa kalan futbolcuları tek başına, her birine en az $1 vererek alırsın. Parası biten yarışmacının boş yerlerine bedelsiz futbolcu verilir ama %${Math.round(PARASIZ_IHTIMAL.kotu * 100)} ihtimalle zayıf oyuncu gelir: paranı iyi kullan.
+      <b>Kurallar:</b> Her yarışmacının <b>$${START_MONEY}</b> parası var, <b>${SQUAD_SIZE}</b> futbolcu alıyor. Oyun başında iki yarışmacı da zar atar, büyük atan ilk mezatı açar; sonra açma sırası her futbolcuda değişir. Sıra kimdeyse mezatı o açar ve istediği rakamdan başlayabilir; teklifler sırayla artar, teklif varken istemeyen <b>bırakır</b> ve futbolcu son teklifi verende kalır. Sana gelen futbolcuyu istemezsen <b>pas</b> geçebilirsin: futbolcu mezattan kalkar, yenisi gelir (oyun başına <b>${PAS_HAKKI}</b> hak). Rakibinin kadrosu dolarsa kalan futbolcuları tek başına, her birine en az $1 vererek alırsın. Parası biten yarışmacının boş yerlerine bedelsiz futbolcu verilir ama %${Math.round(PARASIZ_IHTIMAL.kotu * 100)} ihtimalle zayıf oyuncu gelir: paranı iyi kullan.
       Futbolcuların güç puanı yok: kim olduğunu, hangi takımda oynadığını bilmen gerekiyor.
       Havuzda her takımın o dönem en çok oynayan 11'i var; mezata çıkan futbolcu %${Math.round(SEVIYE_IHTIMAL.iyi * 100)} ihtimalle iyi, %${Math.round(SEVIYE_IHTIMAL.orta * 100)} orta halli, %${Math.round(SEVIYE_IHTIMAL.kotu * 100)} zayıf oyunculardan gelir.
       Mezat bitince <b>hakem</b>, futbolcuların o dönemdeki <b>itibarına</b>, <b>kariyerine</b> ve <b>formuna</b> bakarak kazananı açıklar.<br>
@@ -319,7 +323,7 @@ function onHostData(m) {
   } else if (m.t === 'act' && G && G.phase === 'dice' && m.a === 'roll') {
     rollDie(1);
   } else if (m.t === 'act' && G && G.cur && G.cur.turn === 1) {
-    if (m.a === 'bid') placeBid(m.v); else if (m.a === 'pass') pass();
+    if (m.a === 'bid') placeBid(m.v); else if (m.a === 'pass') pass(); else if (m.a === 'skip') skipPlayer();
   }
 }
 function renderLobbyHost(status) {
@@ -380,21 +384,21 @@ function onGuestData(m) {
   if (!cat) { netMsg('Oyuncu listeleriniz farklı: iki taraf da sitenin aynı sürümünü açmalı.'); return; }
   names = [cleanName(s.names[0], 0), cleanName(s.names[1], 1)];
   banner = String(s.banner || '');
-  G = { cat, phase:s.phase || 'play', dice:s.dice || [null, null], first:s.first || 0, money:s.money, squad:s.squad, held:s.held, cur:s.cur, log:s.log, over:s.over, fresh:s.fresh, gameId:s.gameId, pool:{ length:s.poolLen } };
+  G = { cat, phase:s.phase || 'play', dice:s.dice || [null, null], first:s.first || 0, money:s.money, passes:s.passes || [PAS_HAKKI, PAS_HAKKI], squad:s.squad, held:s.held, cur:s.cur, log:s.log, over:s.over, fresh:s.fresh, gameId:s.gameId, pool:{ length:s.poolLen } };
   $('catChip').textContent = cat.ad; $('catChip').classList.remove('hidden');
   if (G.over) { if (refShownFor !== G.gameId) { refShownFor = G.gameId; renderReferee(); } }
   else { refShownFor = null; show('game'); render(); }
 }
 function syncState() { // oda sahibi, oyunun durumunu rakibe gönderir
   if (MODE !== 'host' || !G) return;
-  send({ t:'state', s:{ catId:G.cat.id, names, phase:G.phase, dice:G.dice, first:G.first, money:G.money, squad:G.squad, held:G.held, cur:G.cur, log:G.log.slice(0, 8), over:G.over, fresh:G.fresh, gameId:G.gameId, poolLen:G.pool.length, banner } });
+  send({ t:'state', s:{ catId:G.cat.id, names, phase:G.phase, dice:G.dice, first:G.first, money:G.money, passes:G.passes, squad:G.squad, held:G.held, cur:G.cur, log:G.log.slice(0, 8), over:G.over, fresh:G.fresh, gameId:G.gameId, poolLen:G.pool.length, banner } });
 }
 
 // ---------- Mezat ----------
 function newGame() {
   if (MODE === 'guest') return;
   const c = CATS[selCat];
-  G = { cat:c, phase:'dice', dice:[null, null], first:0, money:[START_MONEY, START_MONEY], squad:[[], []], pool:shuffle(poolFor(c)), held:0, cur:null, log:[], over:false, fresh:true, gameId:Date.now() };
+  G = { cat:c, phase:'dice', dice:[null, null], first:0, money:[START_MONEY, START_MONEY], passes:[PAS_HAKKI, PAS_HAKKI], squad:[[], []], pool:shuffle(poolFor(c)), held:0, cur:null, log:[], over:false, fresh:true, gameId:Date.now() };
   errMsg = ''; banner = '';
   $('catChip').textContent = c.ad; $('catChip').classList.remove('hidden');
   show('game');
@@ -498,10 +502,17 @@ function placeBid(raw) {
   if (!canBid(o) || G.money[o] <= r.amount) finishAuction(); // rakip artıramaz
   else { c.turn = o; G.fresh = false; render(); }
 }
-function pass() { // Bırak: futbolcu son teklifi verende kalır
+function pass() { // Bırak (sınırsız): ancak ortada bir teklif varken; futbolcu son teklifi verende kalır
   const c = G && G.cur; if (!c || c.opening) return;
   if (MODE === 'guest') { send({ t:'act', a:'pass' }); return; }
   finishAuction();
+}
+function skipPlayer() { // Pas: oyun başına PAS_HAKKI kez, sana gelen futbolcuyu (henüz teklif yokken) mezattan kaldırır
+  const c = G && G.cur; if (!c || !c.opening || G.passes[c.turn] <= 0) return;
+  if (MODE === 'guest') { send({ t:'act', a:'skip' }); return; }
+  G.passes[c.turn]--;
+  const text = `${names[c.turn]} pas geçti: ${c.p.ad} mezattan kalktı`;
+  G.log.unshift(text); banner = text; G.held++; G.cur = null; errMsg = ''; next();
 }
 function finishAuction() { const c = G.cur; award(c.p, c.leader, c.bid, ''); G.held++; G.cur = null; errMsg = ''; next(); }
 
@@ -515,7 +526,7 @@ function panel(i) {
       : `<div class="slot empty">Boş yer ${k + 1}</div>`);
   }
   $('p' + i).className = 'panel' + (active ? ' active' : '');
-  $('p' + i).innerHTML = `<h2><span>${esc(names[i])}${youTag(i)}</span><span class="tag">SIRA ${MODE === 'local' || i === ME ? 'SENDE' : 'ONDA'}</span></h2><div class="money">$${G.money[i]}</div>${slots.join('')}`;
+  $('p' + i).innerHTML = `<h2><span>${esc(names[i])}${youTag(i)}</span><span class="tag">SIRA ${MODE === 'local' || i === ME ? 'SENDE' : 'ONDA'}</span></h2><div class="money">$${G.money[i]}<small class="passleft"> · Pas: ${G.passes[i]}</small></div>${slots.join('')}`;
 }
 const SILH = `<svg class="silh" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="30" r="17" fill="#1b1302" opacity=".8"/><path d="M18 96c2-24 14-40 32-40s30 16 32 40z" fill="#1b1302" opacity=".8"/></svg>`;
 
@@ -537,9 +548,11 @@ function render() {
     <div class="row">
       <input id="amount" type="number" min="${min}" max="${G.money[i]}" step="1" placeholder="$${min}+" aria-label="Kendi teklifin">
       <button id="bidBtn">Teklif ver</button>
-      ${c.opening ? '' : '<button class="red" id="passBtn">Bırak</button>'}
+      ${c.opening
+        ? `<button id="skipPlayerBtn" ${G.passes[i] > 0 ? '' : 'disabled title="Pas hakkın bitti"'}>Pas (${G.passes[i]})</button>`
+        : '<button class="red" id="passBtn">Bırak</button>'}
     </div>
-    ${c.solo ? `<div class="hint">Rakibinin kadrosu doldu: bu futbolcuyu verdiğin fiyata alırsın (en az $1).</div>` : ''}
+    ${c.solo ? `<div class="hint">Rakibinin kadrosu doldu: bu futbolcuyu verdiğin fiyata alırsın (en az $1)${G.passes[i] > 0 ? ' ya da pas geçersin' : ''}.</div>` : ''}
     <div class="err">${esc(errMsg)}</div>`
     : `<div class="waitturn"><span class="wait"><span class="dot"></span>${esc(names[i])} düşünüyor…</span></div>`;
   $('center').innerHTML = `<div class="card">
@@ -564,6 +577,7 @@ function render() {
   input.onkeydown = (e) => { if (e.key === 'Enter') placeBid(input.value); };
   $('bidBtn').onclick = () => placeBid(input.value);
   if ($('passBtn')) $('passBtn').onclick = pass;
+  if ($('skipPlayerBtn')) $('skipPlayerBtn').onclick = skipPlayer;
   document.querySelectorAll('.amounts .amt').forEach((b) => { b.onclick = () => placeBid(b.dataset.v); });
 }
 
