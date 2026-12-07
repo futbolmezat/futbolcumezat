@@ -6,3 +6,5 @@ web/
 *.jpg
 *.png
 *.heic
+araclar/form-rapor.json
+araclar/*.tmp

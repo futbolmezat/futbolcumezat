@@ -1,0 +1,39 @@
+// Form puanını yeniden hesaplar (tüm kategoriler): gol verimi (mevkiye göre), ilk 11 düzenliliği, gol krallığı, toplam maç.
+// Kullanım: node araclar/form.js   (oyuncular.js'i yerinde günceller)
+const fs = require('fs');
+const F = __dirname + '/../oyuncular.js';
+const KRAL = JSON.parse(fs.readFileSync(__dirname + '/gol-krallari.json'));
+const ALIAS = { 'Alex': ['Alex de Souza', 'Alex'] };
+const CUR = 2026, CUR_W = 0.45;
+const ERA = { '2010': [2010, 2019], '2020': [2020, 2026], elit: [2021, 2026], lej: [2010, 2026] };
+global.window = {}; require(F);
+const K = window.KATEGORILER;
+const pct = (a) => { const s = [...a].sort((x, y) => x - y); return (v) => { let lo = 0; while (lo < s.length && s[lo] < v) lo++; let hi = lo; while (hi < s.length && s[hi] === v) hi++; return s.length < 2 ? 0.5 : ((lo + hi - 1) / 2) / (s.length - 1); }; };
+const sc = (v) => Math.round(40 + 59 * v);
+function seasonsOf(yil) { // "2019–2023" → 4, "2022–" → 4.45, "2023" → 1
+  const m = String(yil).match(/(\d{4})\s*(–)?\s*(\d{4})?/); if (!m) return 1;
+  const s = Number(m[1]); if (m[2] && !m[3]) return Math.max(1, CUR - s + CUR_W); if (!m[3]) return 1; return Math.max(1, Number(m[3]) - s);
+}
+function kralSay(ad, [a, b]) {
+  let n = 0; for (const [sz, names] of Object.entries(KRAL)) { const y = Number(sz.slice(0, 4)); if (y < a || y > b) continue; if (names.some((x) => x === ad || (ALIAS[x] || []).includes(ad))) n++; } return n;
+}
+const W = { Forvet: [0.50, 0.25, 0.25], 'Orta Saha': [0.25, 0.45, 0.30], Defans: [0.05, 0.55, 0.40], Kaleci: [0, 0.65, 0.35] }; // [gol verimi, düzenlilik, toplam maç]
+const rapor = [];
+for (const k of K) {
+  const L = k.oyuncular.map((p) => {
+    const t = (p.notlar || []).join(' | ');
+    const era = t.match(/yaklaşık (\d+) maç(?:, (\d+) gol)?/); const A = era ? Number(era[1]) : 0, G = era && era[2] ? Number(era[2]) : 0;
+    const club = t.match(/(\d+) lig maçı/); const CA = club ? Number(club[1]) : A;
+    return { p, A, G, reg: CA / seasonsOf(p.yil), rate: G / (A + 5), kral: kralSay(p.ad, ERA[k.id] || [2010, 2026]) };
+  });
+  const pv = pct(L.map((x) => Math.log(1 + x.A))), pr = pct(L.map((x) => Math.min(x.reg, 38)));
+  const prate = {}; for (const m of Object.keys(W)) prate[m] = pct(L.filter((x) => x.p.mevki === m).map((x) => x.rate));
+  L.forEach((x) => { const w = W[x.p.mevki] || W['Orta Saha']; x.raw = w[0] * (prate[x.p.mevki] || (() => 0.5))(x.rate) + w[1] * pr(Math.min(x.reg, 38)) + w[2] * pv(Math.log(1 + x.A)) + Math.min(0.24, 0.12 * x.kral); });
+  const pf = pct(L.map((x) => x.raw));
+  L.forEach((x) => { const eski = x.p.form; x.p.form = sc(pf(x.raw)); if (x.kral && !(x.p.notlar || []).some((n) => /gol kralı/.test(n))) x.p.notlar.push(`Süper Lig gol kralı (${x.kral}x)`); rapor.push({ kat: k.id, ad: x.p.ad, eski, yeni: x.p.form, A: x.A, G: x.G, reg: Math.round(x.reg), kral: x.kral }); });
+}
+const head = fs.readFileSync(F, 'utf8').split('\n').filter((l) => l.startsWith('//')).join('\n');
+fs.writeFileSync(F, head + '\nwindow.KATEGORILER = ' + JSON.stringify(K) + ';\n');
+fs.writeFileSync(__dirname + '/form-rapor.json', JSON.stringify(rapor));
+const show = ['Mario Gómez', 'Dušan Tadić', 'Marc Bartra', 'Ryan Babel', 'Martin Škrtel', 'Vedat Muriqi', 'Gary Medel', 'Demba Ba', 'Lucas Torreira', 'Milan Baroš', 'Mauro Icardi', 'Victor Osimhen', 'Wesley Sneijder', 'Fernando Muslera', 'Alex de Souza', 'Burak Yılmaz'];
+for (const r of rapor.filter((r) => show.includes(r.ad))) console.log(`${r.kat.padEnd(5)} ${r.ad.padEnd(18)} form ${String(r.eski).padStart(2)} → ${r.yeni}   (${r.A} maç, ${r.G} gol, sezon başı ${r.reg}${r.kral ? ', gol kralı ' + r.kral + 'x' : ''})`);
