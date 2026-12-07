@@ -197,6 +197,22 @@
   .passleft { font-size: 13px; font-weight: 600; opacity: .7; letter-spacing: 0; }
   #skipPlayerBtn { background: #3a4a5c; color: #fff; }
   #skipPlayerBtn:disabled { opacity: .4; cursor: not-allowed; }
+  /* sohbet */
+  .chat { position:fixed; right:14px; bottom:14px; z-index:25; display:flex; flex-direction:column; align-items:flex-end; gap:8px; }
+  .chat-btn { position:relative; background:#0f2a1c; color:var(--text); border:1px solid #23503a; box-shadow:0 8px 20px rgba(0,0,0,.35); }
+  .chat-badge { position:absolute; top:-6px; right:-6px; background:var(--red); color:#fff; border-radius:999px; font-size:11px; min-width:20px; height:20px; padding:0 5px; display:flex; align-items:center; justify-content:center; }
+  .chat-box { width:min(320px, calc(100vw - 28px)); background:linear-gradient(180deg, rgba(11,36,24,.98), rgba(7,24,15,.98)); border:1px solid #23503a; border-radius:16px; box-shadow:0 14px 34px rgba(0,0,0,.5); overflow:hidden; }
+  .chat-log { height:min(260px, 45vh); overflow-y:auto; padding:10px 12px; display:flex; flex-direction:column; gap:6px; font-size:14px; }
+  .chat-log .m { background:rgba(255,255,255,.06); padding:6px 10px; border-radius:10px; max-width:85%; align-self:flex-start; word-wrap:break-word; }
+  .chat-log .m.me { align-self:flex-end; background:rgba(34,192,107,.18); }
+  .chat-log .m b { display:block; font-size:11px; color:var(--gold2); }
+  .chat-log .empty { color:var(--muted); text-align:center; margin:auto; font-size:13px; }
+  .chat-form { display:flex; gap:6px; padding:8px; border-top:1px solid var(--line); }
+  .chat-form input { flex:1; min-width:0; padding:10px 12px; border-radius:10px; border:1px solid #23503a; background:#071a10; color:var(--text); font:inherit; }
+  .chat-form button { padding:10px 12px; }
+  /* müzik */
+  .music-btn { background:#0f2a1c; color:var(--text); border:1px solid #23503a; padding:10px 12px; min-width:46px; }
+  .music-btn.off { opacity:.55; }
 </style>
 </head>
 <body>
@@ -207,6 +223,7 @@
   </div>
   <div class="hdr-right">
     <span class="chip hidden" id="catChip"></span>
+    <button class="music-btn" id="musicBtn" title="Müziği aç / kapat" aria-label="Müziği aç / kapat">🎵</button>
     <button class="alt" id="resetBtn">Ana menü</button>
   </div>
 </header>
@@ -220,6 +237,13 @@
 </main>
 <section class="screen hidden" id="referee"></section>
 <div class="net hidden" id="net"></div>
+<div class="chat hidden" id="chat">
+  <div class="chat-box hidden" id="chatBox">
+    <div class="chat-log" id="chatLog"></div>
+    <form class="chat-form" id="chatForm"><input id="chatInput" maxlength="200" placeholder="Mesaj yaz…" autocomplete="off" aria-label="Sohbet mesajı"><button type="submit">Gönder</button></form>
+  </div>
+  <button class="chat-btn" id="chatBtn" type="button">💬 Sohbet<span class="chat-badge hidden" id="chatBadge">0</span></button>
+</div>
 <footer class="legal">Resmî değildir; TFF, kulüpler ve futbolcularla bir ilgisi yoktur. Bilgiler Wikipedia'dan derlenmiştir, hakem puanları oyun içindir. Ücretsiz ve reklamsız bir hayran oyunudur.</footer>
 
 <script src="oyuncular.js"></script>
@@ -294,7 +318,7 @@ function teamCount(c) { return Object.values(c.takimlar).filter((n) => n >= EN_A
 // ---------- Online bağlantı (PeerJS: iki tarayıcı doğrudan bağlanır) ----------
 function roomLink() { return `${location.origin}${location.pathname}?oda=${roomCode}`; }
 function newCode() { const a = 'abcdefghjkmnpqrstuvwxyz23456789'; return Array.from({ length:6 }, () => a[Math.floor(Math.random() * a.length)]).join(''); }
-function closeNet() { try { conn && conn.close(); } catch (e) {} try { peer && peer.destroy(); } catch (e) {} conn = null; peer = null; netMsg(''); }
+function closeNet() { try { conn && conn.close(); } catch (e) {} try { peer && peer.destroy(); } catch (e) {} conn = null; peer = null; netMsg(''); chatReset(false); }
 function send(msg) { if (conn && conn.open) conn.send(msg); }
 
 function hostRoom() {
@@ -317,8 +341,9 @@ function hostRoom() {
 }
 function onHostData(m) {
   if (!m || typeof m !== 'object') return;
+  if (m.t === 'chat') return chatAdd(names[1], m.text, false);
   if (m.t === 'hello') {
-    names[1] = cleanName(m.name, 1); netMsg('');
+    names[1] = cleanName(m.name, 1); netMsg(''); chatReset(true);
     if (!G) newGame(); else syncState();
   } else if (m.t === 'act' && G && G.phase === 'dice' && m.a === 'roll') {
     rollDie(1);
@@ -371,7 +396,7 @@ function joinRoom(code) {
   peer.on('error', (e) => { clearTimeout(timer); fail(e.type === 'peer-unavailable' ? 'Oda bulunamadı. Odayı kuran sayfayı kapatmış olabilir.' : 'Online bağlantı kurulamadı. İnternetini kontrol et.'); });
   peer.on('open', () => {
     conn = peer.connect(ROOM_PREFIX + code, { reliable:true });
-    conn.on('open', () => { opened = true; clearTimeout(timer); netMsg(''); renderJoin(code, 'Bağlandın, mezat başlıyor…'); send({ t:'hello', name:names[1] }); });
+    conn.on('open', () => { opened = true; clearTimeout(timer); netMsg(''); chatReset(true); renderJoin(code, 'Bağlandın, mezat başlıyor…'); send({ t:'hello', name:names[1] }); });
     conn.on('data', onGuestData);
     conn.on('close', () => netMsg('Oda sahibiyle bağlantı koptu. Sayfayı yenileyip aynı linkle tekrar girebilirsin.'));
   });
@@ -379,6 +404,7 @@ function joinRoom(code) {
 function onGuestData(m) {
   if (!m || typeof m !== 'object') return;
   if (m.t === 'full') { netMsg('Bu odada zaten iki kişi oynuyor.'); return; }
+  if (m.t === 'chat') return chatAdd(names[0], m.text, false);
   if (m.t !== 'state' || !m.s) return;
   const s = m.s, cat = CATS.find((c) => c.id === s.catId);
   if (!cat) { netMsg('Oyuncu listeleriniz farklı: iki taraf da sitenin aynı sürümünü açmalı.'); return; }
@@ -698,6 +724,108 @@ function whistle() { // kısa hakem düdüğü
     });
   } catch (e) { /* ses yoksa sorun değil */ }
 }
+
+// ---------- Sohbet (sadece online odada) ----------
+let chatMsgs = [], chatOpen = false, chatUnread = 0;
+function chatReset(on) {
+  chatMsgs = []; chatUnread = 0; chatOpen = false;
+  $('chat').classList.toggle('hidden', !on); $('chatBox').classList.add('hidden'); chatRender();
+}
+function chatRender() {
+  $('chatLog').innerHTML = chatMsgs.length
+    ? chatMsgs.map((m) => `<div class="m ${m.mine ? 'me' : ''}"><b>${esc(m.from)}</b>${esc(m.text)}</div>`).join('')
+    : '<div class="empty">Rakibine bir şey yaz 👋</div>';
+  $('chatLog').scrollTop = $('chatLog').scrollHeight;
+  $('chatBadge').textContent = chatUnread > 9 ? '9+' : chatUnread; $('chatBadge').classList.toggle('hidden', !chatUnread);
+}
+function chatAdd(from, text, mine) {
+  text = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 200); if (!text) return;
+  chatMsgs.push({ from: String(from || '').slice(0, 18), text, mine }); if (chatMsgs.length > 100) chatMsgs.shift();
+  if (!mine && !chatOpen) { chatUnread++; Music.ping(); }
+  $('chat').classList.remove('hidden'); chatRender();
+}
+$('chatBtn').onclick = () => {
+  chatOpen = !chatOpen; $('chatBox').classList.toggle('hidden', !chatOpen);
+  if (chatOpen) { chatUnread = 0; chatRender(); $('chatInput').focus(); }
+};
+$('chatForm').onsubmit = (e) => {
+  e.preventDefault();
+  const t = $('chatInput').value.trim(); if (!t) return;
+  if (!(conn && conn.open)) { netMsg('Rakip bağlı değil, mesaj gönderilemedi.'); return; }
+  send({ t:'chat', text:t.slice(0, 200) }); chatAdd(names[ME], t, true); $('chatInput').value = '';
+};
+
+// ---------- Müzik: tarayıcıda üretilen, telifsiz, kısık sesli döngü ----------
+const Music = (() => {
+  let ac = null, master = null, delay = null, timer = null, step = 0, nextT = 0, on = true, crowd = null;
+  try { on = localStorage.getItem('fm_music') !== 'off'; } catch (e) {}
+  const VOL = 0.16, BPM = 88, S16 = 60 / BPM / 4;
+  const mtof = (n) => 440 * Math.pow(2, (n - 69) / 12);
+  // D - Bm - G - A (Dmaj9, Bm7, Gmaj7, A6): sakin, umutlu bir stadyum öncesi havası
+  const CH = [[50, 57, 61, 64, 66], [47, 54, 57, 62, 66], [43, 50, 54, 59, 62], [45, 52, 57, 61, 64]];
+  const BASS = [38, 35, 31, 33];
+  const MEL = [74, 76, 78, 81, 83, 86];
+  function setup() {
+    ac = new (window.AudioContext || window.webkitAudioContext)();
+    const comp = ac.createDynamicsCompressor(); comp.connect(ac.destination);
+    master = ac.createGain(); master.gain.value = 0; master.connect(comp);
+    delay = ac.createDelay(1); delay.delayTime.value = S16 * 3; const fb = ac.createGain(); fb.gain.value = 0.32; const dw = ac.createGain(); dw.gain.value = 0.35;
+    delay.connect(fb); fb.connect(delay); delay.connect(dw); dw.connect(master);
+    // uzaktan gelen tribün uğultusu
+    const nb = ac.createBuffer(1, ac.sampleRate * 4, ac.sampleRate), d = nb.getChannelData(0); let last = 0;
+    for (let i = 0; i < d.length; i++) { last = (last + 0.02 * (Math.random() * 2 - 1)) / 1.02; d[i] = last * 3.5; }
+    crowd = ac.createBufferSource(); crowd.buffer = nb; crowd.loop = true;
+    const bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 520; bp.Q.value = 0.7;
+    const cg = ac.createGain(); cg.gain.value = 0.10; const lfo = ac.createOscillator(), lg = ac.createGain(); lfo.frequency.value = 0.07; lg.gain.value = 0.05; lfo.connect(lg); lg.connect(cg.gain);
+    crowd.connect(bp); bp.connect(cg); cg.connect(master); crowd.start(); lfo.start();
+  }
+  function note(n, t, len, type, vol, cut, toDelay) {
+    const o = ac.createOscillator(), g = ac.createGain(), f = ac.createBiquadFilter();
+    o.type = type; o.frequency.value = mtof(n); f.type = 'lowpass'; f.frequency.value = cut;
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + Math.min(0.25, len * 0.3)); g.gain.exponentialRampToValueAtTime(0.0008, t + len);
+    o.connect(f); f.connect(g); g.connect(master); if (toDelay) g.connect(delay);
+    o.start(t); o.stop(t + len + 0.05);
+  }
+  function kick(t) { const o = ac.createOscillator(), g = ac.createGain(); o.frequency.setValueAtTime(120, t); o.frequency.exponentialRampToValueAtTime(42, t + 0.14); g.gain.setValueAtTime(0.5, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.22); o.connect(g); g.connect(master); o.start(t); o.stop(t + 0.25); }
+  function hat(t, v) { const b = ac.createBuffer(1, ac.sampleRate * 0.05, ac.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain(); s.buffer = b; f.type = 'highpass'; f.frequency.value = 7500; g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.045); s.connect(f); f.connect(g); g.connect(master); s.start(t); }
+  function tick() {
+    while (nextT < ac.currentTime + 0.25) {
+      const bar = Math.floor(step / 16) % 4, s = step % 16, t = nextT;
+      if (s === 0) { CH[bar].forEach((n) => note(n, t, S16 * 16, 'triangle', 0.045, 1400, false)); note(BASS[bar] + 12, t, S16 * 7, 'sine', 0.16, 600, false); }
+      if (s === 8) note(BASS[bar] + 12, t, S16 * 6, 'sine', 0.12, 600, false);
+      if (s === 0 || s === 8) kick(t);
+      if (s % 4 === 2) hat(t, 0.05); else if (s % 2 === 1 && Math.random() < 0.3) hat(t, 0.02);
+      if (s % 2 === 0 && Math.random() < (s === 0 ? 0.1 : 0.22)) note(MEL[Math.floor(Math.random() * MEL.length)], t, S16 * 5, 'sine', 0.06, 3000, true);
+      nextT += S16; step++;
+    }
+  }
+  function start() {
+    if (!on) return;
+    try {
+      if (!ac) setup();
+      if (ac.state === 'suspended') ac.resume();
+      if (!timer) { nextT = ac.currentTime + 0.1; timer = setInterval(tick, 60); }
+      master.gain.cancelScheduledValues(ac.currentTime); master.gain.setTargetAtTime(VOL, ac.currentTime, 1.2);
+    } catch (e) { /* ses desteklenmiyorsa sessiz devam */ }
+  }
+  function stop() {
+    if (!ac) return;
+    master.gain.cancelScheduledValues(ac.currentTime); master.gain.setTargetAtTime(0, ac.currentTime, 0.3);
+    setTimeout(() => { if (!on || document.hidden) { clearInterval(timer); timer = null; ac.suspend(); } }, 1200);
+  }
+  function ping() { // sohbet bildirimi
+    try { if (!ac) setup(); if (ac.state === 'suspended') ac.resume(); const t = ac.currentTime; [[83, 0], [88, 0.09]].forEach(([n, d]) => { const o = ac.createOscillator(), g = ac.createGain(); o.type = 'sine'; o.frequency.value = mtof(n); g.gain.setValueAtTime(0, t + d); g.gain.linearRampToValueAtTime(0.05, t + d + 0.01); g.gain.exponentialRampToValueAtTime(0.0008, t + d + 0.3); o.connect(g); g.connect(ac.destination); o.start(t + d); o.stop(t + d + 0.35); }); } catch (e) {}
+  }
+  function toggle() { on = !on; try { localStorage.setItem('fm_music', on ? 'on' : 'off'); } catch (e) {} if (on) start(); else stop(); paint(); }
+  function paint() { $('musicBtn').classList.toggle('off', !on); $('musicBtn').textContent = on ? '🎵' : '🔇'; }
+  paint();
+  // tarayıcılar sesi ancak bir tıklamadan sonra açar
+  const first = () => { document.removeEventListener('pointerdown', first, true); document.removeEventListener('keydown', first, true); start(); };
+  document.addEventListener('pointerdown', first, true); document.addEventListener('keydown', first, true);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); else if (on) start(); });
+  return { toggle, ping, start };
+})();
+$('musicBtn').onclick = (e) => { e.stopPropagation(); Music.toggle(); };
 
 function goMenu() {
   const inGame = G && !G.over && !$('game').classList.contains('hidden');
