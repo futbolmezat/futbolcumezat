@@ -18,7 +18,7 @@ function seasonsOf(yil) { // "2019–2023" → 4, "2022–" → 4.45, "2023" →
 function kralSay(ad, [a, b]) {
   let n = 0; for (const [sz, names] of Object.entries(KRAL)) { const y = Number(sz.slice(0, 4)); if (y < a || y > b) continue; if (names.some((x) => x === ad || (ALIAS[x] || []).includes(ad))) n++; } return n;
 }
-const W = { Forvet: [0.55, 0.20, 0.25], 'Orta Saha': [0.35, 0.35, 0.30], Defans: [0.10, 0.55, 0.35], Kaleci: [0, 0.65, 0.35] }; // [gol verimi, düzenlilik, kalite]
+const W = { Forvet: [0.45, 0.20, 0.35], 'Orta Saha': [0.35, 0.35, 0.30], Defans: [0.10, 0.55, 0.35], Kaleci: [0, 0.65, 0.35] }; // [gol verimi, düzenlilik, kalite]
 const rapor = [];
 for (const k of K) {
   const L = k.oyuncular.map((p) => {
@@ -28,7 +28,9 @@ for (const k of K) {
     return { p, A, G, reg: CA / seasonsOf(p.yil), rate: G / (A + 5), kral: kralSay(p.ad, ERA[k.id] || [2010, 2026]) };
   });
   const pq = pct(L.map((x) => (x.p.itibar || 0) + (x.p.kariyer || 0))), pr = pct(L.map((x) => Math.min(x.reg, 38)));
-  const prate = {}; for (const m of Object.keys(W)) prate[m] = pct(L.filter((x) => x.p.mevki === m).map((x) => x.rate));
+  // Gol verimi sıralama değil mutlak ölçek: hedef verime ulaşan tam puan alır, kanat oyuncuları (Babel, Kuyt) santrforlara karşı ezilmesin
+    const HEDEF = { Forvet: 0.55, 'Orta Saha': 0.30, Defans: 0.10, Kaleci: 1 };
+    const prate = {}; for (const m of Object.keys(W)) prate[m] = (r) => Math.min(1, r / HEDEF[m]);
   L.forEach((x) => { const w = W[x.p.mevki] || W['Orta Saha']; x.raw = w[0] * (prate[x.p.mevki] || (() => 0.5))(x.rate) + w[1] * pr(Math.min(x.reg, 38)) + w[2] * pq((x.p.itibar || 0) + (x.p.kariyer || 0)) + Math.min(0.30, 0.15 * x.kral); });
   const pf = pct(L.map((x) => x.raw));
   L.forEach((x) => { const eski = x.p.form; x.p.form = sc(pf(x.raw)); if (x.kral && !(x.p.notlar || []).some((n) => /gol kralı/.test(n))) x.p.notlar.push(`Süper Lig gol kralı (${x.kral}x)`); rapor.push({ kat: k.id, ad: x.p.ad, eski, yeni: x.p.form, A: x.A, G: x.G, reg: Math.round(x.reg), kral: x.kral }); });
