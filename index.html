@@ -213,6 +213,9 @@
   /* müzik */
   .music-btn { background:#0f2a1c; color:var(--text); border:1px solid #23503a; padding:10px 12px; min-width:46px; }
   .music-btn.off { opacity:.55; }
+  .raise { font-size:22px; padding:16px 30px; border-radius:16px; min-width:220px; box-shadow:0 8px 22px rgba(34,192,107,.3); }
+  .raise .plus { display:inline-block; font-size:28px; line-height:0; margin-right:8px; vertical-align:-3px; }
+  .bid.next { color:var(--gold); opacity:.55; }
 </style>
 </head>
 <body>
@@ -256,6 +259,7 @@ const EN_AZ_SEZON = 1;    // sadece o dönemde en az bu kadar sezon Süper Lig'd
 // Hakemin puanlamada kullandığı ağırlıklar (toplamı 1 olmalı)
 const AGIRLIK = { itibar: 0.35, kariyer: 0.30, form: 0.35 };
 // Mezata çıkan futbolcunun hangi seviyeden geleceği (itibar, gol ve maç sayısına göre ayrıldı)
+const TEKLIF_MODU = 'artir'; // 'artir': herkes $1'dan başlar, her basış +1 | 'serbest': $1-$20 tuşları ve kendi rakamını yazma
 const PAS_HAKKI = 1;      // oyun başına: sana gelen futbolcuyu istemezsen pas geçip mezattan kaldırma hakkı
 const SEVIYE_IHTIMAL = { iyi: 0.50, orta: 0.25, kotu: 0.25 };
 const PARASIZ_IHTIMAL = { iyi: 0.10, orta: 0.20, kotu: 0.70 }; // parası biten yarışmacıya kalan yerler için bedelsiz verilen futbolcular
@@ -300,7 +304,7 @@ function renderMenu() {
       <button class="alt" id="startBtn">Aynı ekranda oyna</button>
     </div>
     <div class="rules">
-      <b>Kurallar:</b> Her yarışmacının <b>$${START_MONEY}</b> parası var, <b>${SQUAD_SIZE}</b> futbolcu alıyor. Oyun başında iki yarışmacı da zar atar, büyük atan ilk mezatı açar; sonra açma sırası her futbolcuda değişir. Sıra kimdeyse mezatı o açar ve istediği rakamdan başlayabilir; teklifler sırayla artar, teklif varken istemeyen <b>bırakır</b> ve futbolcu son teklifi verende kalır. Sana gelen futbolcuyu istemezsen <b>pas</b> geçebilirsin: futbolcu mezattan kalkar, yenisi gelir (oyun başına <b>${PAS_HAKKI}</b> hak). Rakibinin kadrosu dolarsa kalan futbolcuları tek başına, her birine en az $1 vererek alırsın. Parası biten yarışmacının boş yerlerine bedelsiz futbolcu verilir ama %${Math.round(PARASIZ_IHTIMAL.kotu * 100)} ihtimalle zayıf oyuncu gelir: paranı iyi kullan.
+      <b>Kurallar:</b> Her yarışmacının <b>$${START_MONEY}</b> parası var, <b>${SQUAD_SIZE}</b> futbolcu alıyor. Oyun başında iki yarışmacı da zar atar, büyük atan ilk mezatı açar; sonra açma sırası her futbolcuda değişir. ${TEKLIF_MODU === 'artir' ? 'Her futbolcu $1 ile açılır; sırası gelen <b>＋ Yükselt</b> ile teklifi $1 artırır,' : 'Sıra kimdeyse mezatı o açar ve istediği rakamdan başlayabilir; teklifler sırayla artar,'} teklif varken istemeyen <b>bırakır</b> ve futbolcu son teklifi verende kalır. Sana gelen futbolcuyu istemezsen <b>pas</b> geçebilirsin: futbolcu mezattan kalkar, yenisi gelir (oyun başına <b>${PAS_HAKKI}</b> hak). Rakibinin kadrosu dolarsa kalan futbolcuları tek başına, her birine en az $1 vererek alırsın. Parası biten yarışmacının boş yerlerine bedelsiz futbolcu verilir ama %${Math.round(PARASIZ_IHTIMAL.kotu * 100)} ihtimalle zayıf oyuncu gelir: paranı iyi kullan.
       Futbolcuların güç puanı yok: kim olduğunu, hangi takımda oynadığını bilmen gerekiyor.
       Havuzda her takımın o dönem en çok oynayan 11'i var; mezata çıkan futbolcu %${Math.round(SEVIYE_IHTIMAL.iyi * 100)} ihtimalle iyi, %${Math.round(SEVIYE_IHTIMAL.orta * 100)} orta halli, %${Math.round(SEVIYE_IHTIMAL.kotu * 100)} zayıf oyunculardan gelir.
       Mezat bitince <b>hakem</b>, futbolcuların o dönemdeki <b>itibarına</b>, <b>kariyerine</b> ve <b>formuna</b> bakarak kazananı açıklar.<br>
@@ -568,7 +572,16 @@ function render() {
     ? (c.opening ? `${esc(names[i])} mezatı açıyor` : `Sıra ${esc(names[i])}'de`)
     : mine ? (c.opening ? 'Mezatı sen açıyorsun' : 'Sıra sende') : (c.opening ? `${esc(names[i])} mezatı açıyor` : `Sıra ${esc(names[i])}'de`);
   const done = G.squad[0].length + G.squad[1].length;
-  const controls = mine ? `
+  const controls = mine && TEKLIF_MODU === 'artir' ? `
+    <div class="hint">${c.solo ? 'Rakibinin kadrosu doldu: bu futbolcuyu $1 ile alırsın' + (G.passes[i] > 0 ? ' ya da pas geçersin.' : '.') : c.opening ? 'Mezat $1 ile açılır. İstemiyorsan pas geç.' : `En yüksek teklif $${c.bid}. Yükseltirsen $${min} olur, istemiyorsan bırak.`}</div>
+    <div class="row">
+      <button class="raise" id="raiseBtn" ${min > G.money[i] ? 'disabled' : ''}><span class="plus">＋</span>${c.opening ? 'Aç' : 'Yükselt'} · $${min}</button>
+      ${c.opening
+        ? `<button id="skipPlayerBtn" ${G.passes[i] > 0 ? '' : 'disabled title="Pas hakkın bitti"'}>Pas (${G.passes[i]})</button>`
+        : '<button class="red" id="passBtn">Bırak</button>'}
+    </div>
+    <div class="err">${esc(errMsg)}</div>`
+  : mine ? `
     <div class="hint">${c.opening ? 'Mezatı kaç dolardan açıyorsun?' : 'Kaç dolar veriyorsun?'} Tuşa bas ya da kendi rakamını yaz.</div>
     <div class="amounts">${Array.from({ length:START_MONEY }, (_, k) => k + 1).map((v) => `<button class="amt" data-v="${v}" ${v < min || v > G.money[i] ? 'disabled' : ''}>$${v}</button>`).join('')}</div>
     <div class="row">
@@ -591,7 +604,7 @@ function render() {
       <div class="pmeta">${esc(c.p.uyruk || '')}${c.p.dogum ? ` · ${esc(c.p.dogum)} doğumlu` : ''}</div>
       <div class="pteam">${esc(c.p.takimAd)}<small>${esc(c.p.yil)}</small></div>
     </div>
-    <div class="bid">${c.leader === null ? '—' : '$' + c.bid}</div>
+    <div class="bid ${c.leader === null && TEKLIF_MODU === 'artir' ? 'next' : ''}">${c.leader === null ? (TEKLIF_MODU === 'artir' ? '$1' : '—') : '$' + c.bid}</div>
     <div class="who">${who}</div>
     <div class="turn">${turnText}</div>
     ${controls}
@@ -599,9 +612,9 @@ function render() {
   </div>`;
   G.fresh = false;
   if (!mine) return;
+  if ($('raiseBtn')) $('raiseBtn').onclick = () => placeBid(c.opening ? 1 : c.bid + 1);
   const input = $('amount');
-  input.onkeydown = (e) => { if (e.key === 'Enter') placeBid(input.value); };
-  $('bidBtn').onclick = () => placeBid(input.value);
+  if (input) { input.onkeydown = (e) => { if (e.key === 'Enter') placeBid(input.value); }; $('bidBtn').onclick = () => placeBid(input.value); }
   if ($('passBtn')) $('passBtn').onclick = pass;
   if ($('skipPlayerBtn')) $('skipPlayerBtn').onclick = skipPlayer;
   document.querySelectorAll('.amounts .amt').forEach((b) => { b.onclick = () => placeBid(b.dataset.v); });
