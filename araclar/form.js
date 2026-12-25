@@ -11,9 +11,10 @@ global.window = {}; require(F);
 const K = window.KATEGORILER;
 const pct = (a) => { const s = [...a].sort((x, y) => x - y); return (v) => { let lo = 0; while (lo < s.length && s[lo] < v) lo++; let hi = lo; while (hi < s.length && s[hi] === v) hi++; return s.length < 2 ? 0.5 : ((lo + hi - 1) / 2) / (s.length - 1); }; };
 const sc = (v) => Math.round(40 + 59 * v);
-function seasonsOf(yil) { // "2019–2023" → 4, "2022–" → 4.45, "2023" → 1
+function seasonsOf(yil, mac) { // "2019–2023" → 4, "2022–" → 4.45, "2023" → 1
   const m = String(yil).match(/(\d{4})\s*(–)?\s*(\d{4})?/); if (!m) return 1;
-  const s = Number(m[1]); if (m[2] && !m[3]) return Math.max(1, CUR - s + CUR_W); if (!m[3]) return 1; return Math.max(1, Number(m[3]) - s);
+  const s = Number(m[1]); if (m[2] && !m[3]) return CUR - s + (s === CUR && mac > 18 ? 0.95 : CUR_W); // yarım sezon tam sezon sayılmaz; 18'den çok maç = ocakta gelmiş
+  if (!m[3]) return 1; return Math.max(1, Number(m[3]) - s);
 }
 function kralSay(ad, [a, b]) {
   let n = 0; for (const [sz, names] of Object.entries(KRAL)) { const y = Number(sz.slice(0, 4)); if (y < a || y > b) continue; if (names.some((x) => x === ad || (ALIAS[x] || []).includes(ad))) n++; } return n;
@@ -30,7 +31,7 @@ for (const k of K) {
     const t = (p.notlar || []).join(' | ');
     const era = t.match(/yaklaşık (\d+) maç(?:, (\d+) gol)?/); const A = era ? Number(era[1]) : 0, G = era && era[2] ? Number(era[2]) : 0;
     const club = t.match(/(\d+) lig maçı/); const CA = club ? Number(club[1]) : A;
-    return { p, A, G, reg: CA / seasonsOf(p.yil), rate: G / (A + 5), kral: kralSay(p.ad, ERA[k.id] || [2010, 2026]) };
+    return { p, A, G, reg: CA / seasonsOf(p.yil, CA), rate: G / (A + 5), kral: kralSay(p.ad, ERA[k.id] || [2010, 2026]) };
   });
   const pq = pct(L.map((x) => qual(x.p))), pr = pct(L.map((x) => Math.min(x.reg, 38)));
   // Gol verimi sıralama değil mutlak ölçek: hedef verime ulaşan tam puan alır, kanat oyuncuları (Babel, Kuyt) santrforlara karşı ezilmesin
