@@ -11,7 +11,7 @@ const Y = [ // ad, mevki, takım, yıl, uyruk, doğum, maç, gol, milli maç, [i
   ['Emmanuel Agbadou', 'Defans', 'BJK', '2026–', 'Fildişi Sahili', 1997, 13, 1, 20, [62, 58]],
   ['Alexander Nübel', 'Kaleci', 'BJK', '2026–', 'Almanya', 1996, 16, 0, 4, [68, 62]],
   ['Mohamed Salah', 'Forvet', 'TS', '2026–', 'Mısır', 1992, 15, 11, 124, [99, 99]],
-  ['Fabinho', 'Orta Saha', 'TS', '2026–', 'Brezilya', 1993, 18, 1, 36, [88, 92]],
+  ['Fabinho', 'Orta Saha', 'TS', '2026–', 'Brezilya', 1993, 15, 1, 36, [88, 92]],
   ['Mason Greenwood', 'Forvet', 'FB', '2026–', 'İngiltere', 2001, 15, 10, 1, [84, 76]],
   ['Vedat Muriqi', 'Forvet', 'FB', '2026–', 'Kosova', 1994, 16, 8, 73],
   ['Romelu Lukaku', 'Forvet', 'FB', '2026–', 'Belçika', 1993, 14, 1, 135, [94, 96]],
